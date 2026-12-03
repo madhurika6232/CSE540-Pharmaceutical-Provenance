@@ -847,3 +847,31 @@ footer {
     flex-direction: column;
   }
 }
+
+.history-status {
+  padding: 18px;
+  border-radius: 10px;
+  background: #f8f9fc;
+}
+
+.history-status p {
+  margin: 0 0 6px;
+}
+
+.history-status span {
+  color: #667085;
+  font-size: 0.82rem;
+}
+
+.history-error {
+  border: 1px solid #fecdca;
+  background: #fef3f2;
+}
+
+.history-error p {
+  color: #b42318;
+}
+
+.history-error .secondary-action {
+  margin-top: 10px;
+}

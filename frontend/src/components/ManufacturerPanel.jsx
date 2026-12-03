@@ -3,7 +3,12 @@ import { useState } from 'react'
 import {
   getTransactionError,
   getWriteContract,
+  waitForTransaction,
 } from '../contract/contractService'
+
+import {
+  saveBatchRegistrationBlock,
+} from '../contract/provenanceService'
 
 function ManufacturerPanel() {
   const [batchData, setBatchData] =
@@ -30,6 +35,10 @@ function ManufacturerPanel() {
   const [loading, setLoading] =
     useState(false)
 
+  // =========================================================
+  // INPUT HANDLERS
+  // =========================================================
+
   const handleBatchChange = (event) => {
     const { name, value } =
       event.target
@@ -51,6 +60,10 @@ function ManufacturerPanel() {
       }))
     }
 
+  // =========================================================
+  // REGISTER BATCH
+  // =========================================================
+
   const handleRegisterBatch =
     async (event) => {
       event.preventDefault()
@@ -60,6 +73,9 @@ function ManufacturerPanel() {
       setLoading(true)
 
       try {
+        const currentBatchId =
+          batchData.batchId.trim()
+
         const manufactureTimestamp =
           Math.floor(
             new Date(
@@ -88,7 +104,7 @@ function ManufacturerPanel() {
 
         const transaction =
           await contract.registerBatch(
-            batchData.batchId.trim(),
+            currentBatchId,
             batchData.drugName.trim(),
             manufactureTimestamp,
             expirationTimestamp,
@@ -99,10 +115,43 @@ function ManufacturerPanel() {
           'Transaction submitted. Waiting for confirmation...'
         )
 
-        await transaction.wait()
+        const confirmation =
+          await waitForTransaction(
+            transaction
+          )
+
+        // ---------------------------------------------------
+        // CONFIRMATION TIMEOUT
+        // ---------------------------------------------------
+
+        if (confirmation.timedOut) {
+          setMessage(
+            `Batch registration was submitted to Polygon Amoy. Confirmation is taking longer than expected. Transaction: ${transaction.hash}`
+          )
+
+          return
+        }
+
+        // ---------------------------------------------------
+        // SAVE REGISTRATION BLOCK
+        //
+        // This creates a lightweight local index so future
+        // provenance lookups can start near the batch's
+        // actual registration block instead of scanning the
+        // entire Polygon Amoy blockchain.
+        // ---------------------------------------------------
+
+        if (
+          confirmation.receipt?.blockNumber
+        ) {
+          saveBatchRegistrationBlock(
+            currentBatchId,
+            confirmation.receipt.blockNumber
+          )
+        }
 
         setMessage(
-          `Batch ${batchData.batchId} registered successfully on Polygon Amoy.`
+          `Batch ${currentBatchId} registered successfully on Polygon Amoy.`
         )
 
         setBatchData({
@@ -121,6 +170,10 @@ function ManufacturerPanel() {
       }
     }
 
+  // =========================================================
+  // TRANSFER TO DISTRIBUTOR
+  // =========================================================
+
   const handleTransferBatch =
     async (event) => {
       event.preventDefault()
@@ -130,23 +183,43 @@ function ManufacturerPanel() {
       setLoading(true)
 
       try {
+        const currentBatchId =
+          transferData.batchId.trim()
+
         const { contract } =
           await getWriteContract()
 
         const transaction =
           await contract.transferCustody(
-            transferData.batchId.trim(),
-            transferData.distributorAddress.trim()
+            currentBatchId,
+            transferData
+              .distributorAddress
+              .trim()
           )
 
         setMessage(
           'Custody transfer submitted. Waiting for confirmation...'
         )
 
-        await transaction.wait()
+        const confirmation =
+          await waitForTransaction(
+            transaction
+          )
+
+        // ---------------------------------------------------
+        // CONFIRMATION TIMEOUT
+        // ---------------------------------------------------
+
+        if (confirmation.timedOut) {
+          setMessage(
+            `Custody transfer was submitted to Polygon Amoy. Confirmation is taking longer than expected. Transaction: ${transaction.hash}`
+          )
+
+          return
+        }
 
         setMessage(
-          `Batch ${transferData.batchId} transferred to the distributor successfully.`
+          `Batch ${currentBatchId} transferred to the distributor successfully.`
         )
 
         setTransferData({
@@ -167,7 +240,13 @@ function ManufacturerPanel() {
       className="action-panel"
       id="manufacturer-panel"
     >
+
+      {/* ===================================================
+          HEADING
+      ==================================================== */}
+
       <div className="panel-heading">
+
         <div>
           <span className="panel-label">
             Manufacturer
@@ -183,7 +262,12 @@ function ManufacturerPanel() {
           and transfer custody to an
           authorized distributor.
         </p>
+
       </div>
+
+      {/* ===================================================
+          TRANSACTION MESSAGES
+      ==================================================== */}
 
       {message && (
         <div className="transaction-success">
@@ -199,10 +283,15 @@ function ManufacturerPanel() {
 
       <div className="panel-grid">
 
+        {/* =================================================
+            REGISTER BATCH
+        ================================================== */}
+
         <form
           className="operation-card"
           onSubmit={handleRegisterBatch}
         >
+
           <h4>
             Register Pharmaceutical Batch
           </h4>
@@ -219,9 +308,13 @@ function ManufacturerPanel() {
             <input
               type="text"
               name="batchId"
-              value={batchData.batchId}
-              onChange={handleBatchChange}
-              placeholder="MED-2026-001"
+              value={
+                batchData.batchId
+              }
+              onChange={
+                handleBatchChange
+              }
+              placeholder="MED-AMOY-001"
               required
             />
           </label>
@@ -232,14 +325,19 @@ function ManufacturerPanel() {
             <input
               type="text"
               name="drugName"
-              value={batchData.drugName}
-              onChange={handleBatchChange}
+              value={
+                batchData.drugName
+              }
+              onChange={
+                handleBatchChange
+              }
               placeholder="Amoxicillin 500mg"
               required
             />
           </label>
 
           <div className="form-row">
+
             <label>
               Manufacture Date
 
@@ -247,7 +345,8 @@ function ManufacturerPanel() {
                 type="date"
                 name="manufactureDate"
                 value={
-                  batchData.manufactureDate
+                  batchData
+                    .manufactureDate
                 }
                 onChange={
                   handleBatchChange
@@ -263,7 +362,8 @@ function ManufacturerPanel() {
                 type="date"
                 name="expirationDate"
                 value={
-                  batchData.expirationDate
+                  batchData
+                    .expirationDate
                 }
                 onChange={
                   handleBatchChange
@@ -271,6 +371,7 @@ function ManufacturerPanel() {
                 required
               />
             </label>
+
           </div>
 
           <label>
@@ -281,7 +382,8 @@ function ManufacturerPanel() {
               type="text"
               name="certificateHash"
               value={
-                batchData.certificateHash
+                batchData
+                  .certificateHash
               }
               onChange={
                 handleBatchChange
@@ -299,12 +401,20 @@ function ManufacturerPanel() {
               ? 'Processing...'
               : 'Register Batch'}
           </button>
+
         </form>
+
+        {/* =================================================
+            TRANSFER TO DISTRIBUTOR
+        ================================================== */}
 
         <form
           className="operation-card"
-          onSubmit={handleTransferBatch}
+          onSubmit={
+            handleTransferBatch
+          }
         >
+
           <h4>
             Transfer to Distributor
           </h4>
@@ -327,7 +437,7 @@ function ManufacturerPanel() {
               onChange={
                 handleTransferChange
               }
-              placeholder="MED-2026-001"
+              placeholder="MED-AMOY-001"
               required
             />
           </label>
@@ -339,7 +449,8 @@ function ManufacturerPanel() {
               type="text"
               name="distributorAddress"
               value={
-                transferData.distributorAddress
+                transferData
+                  .distributorAddress
               }
               onChange={
                 handleTransferChange
@@ -350,6 +461,7 @@ function ManufacturerPanel() {
           </label>
 
           <div className="workflow-note">
+
             <strong>
               Allowed transition
             </strong>
@@ -357,6 +469,7 @@ function ManufacturerPanel() {
             <span>
               Manufacturer → Distributor
             </span>
+
           </div>
 
           <button
@@ -368,9 +481,11 @@ function ManufacturerPanel() {
               ? 'Processing...'
               : 'Transfer Custody'}
           </button>
+
         </form>
 
       </div>
+
     </section>
   )
 }

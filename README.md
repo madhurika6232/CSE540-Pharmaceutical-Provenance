@@ -1,389 +1,946 @@
-# CSE540-Pharmaceutical-Provenance
-# Blockchain-Based Pharmaceutical Drug Provenance and Anti-Counterfeit System
+# PharmaTrace
 
-Blockchain-based pharmaceutical drug provenance and anti-counterfeit system using Solidity and Polygon Amoy Testnet.
+## Blockchain-Based Pharmaceutical Drug Provenance and Anti-Counterfeit System
 
-CSE 540 — Engineering Blockchain Applications  
-Fall B 2026 — Project Group 1
+**CSE 540 — Engineering Blockchain Applications**  
+**Fall B 2026 — Project Group 1**
+
+PharmaTrace is a blockchain-based pharmaceutical provenance and anti-counterfeit prototype built using Solidity, Polygon Amoy, React, ethers.js, Hardhat, and MetaMask.
+
+The system records pharmaceutical batch registration, custody transfers, lifecycle updates, regulatory verification, suspicious-batch flagging, and recalls on a public blockchain. Consumers can use the web application to verify the current state and provenance of a pharmaceutical batch without requiring a blockchain wallet.
+
+> **Academic prototype:** All pharmaceutical products, batches, stakeholder identities, and certificate references used in the demonstration are simulated. No patient, prescription, or real pharmaceutical company data is stored.
+
+---
 
 ## Project Overview
 
-This project develops a blockchain-based prototype for tracking pharmaceutical batches as they move through a supply chain. The system uses a Solidity smart contract to maintain a tamper-evident record of batch registration, custody transfers, status changes, and regulatory verification.
+Pharmaceutical supply chains involve several independent stakeholders, including manufacturers, distributors, pharmacies, and regulators.
 
-The prototype models interactions among manufacturers, distributors, pharmacies, regulators, and consumers. Authorized stakeholders can perform role-specific blockchain transactions, while consumers can retrieve batch information and verify its recorded provenance.
+Traditional centralized tracking systems can make it difficult for consumers and other stakeholders to independently verify where a pharmaceutical batch originated, who handled it, and whether regulators identified authenticity or safety concerns.
 
-The smart contract is designed for deployment on the Polygon Amoy Testnet. The current repository represents the Smart Contract Design Draft milestone and establishes the contract structure and interfaces that will support later development.
+PharmaTrace demonstrates how blockchain can provide a tamper-evident provenance layer for pharmaceutical batches.
 
-## System Workflow
+The implemented prototype supports:
 
-The prototype models the following pharmaceutical supply-chain workflow:
+- Role-based stakeholder authorization
+- Pharmaceutical batch registration
+- Manufacturer-to-Distributor custody transfer
+- Distributor-to-Pharmacy custody transfer
+- Pharmacy receipt and dispensing updates
+- Regulatory batch verification
+- Suspicious-batch flagging
+- Pharmaceutical recalls
+- Public consumer verification
+- Blockchain event-based provenance history
+- Polygon Amoy transaction verification
+- Negative/security testing
+- Gas-cost analysis
 
-Manufacturer → Distributor → Pharmacy → Consumer Verification
+---
 
-A regulator independently approves supply-chain stakeholders,
-verifies pharmaceutical batches, and can flag or recall suspicious batches.
+## Polygon Amoy Deployment
 
-A typical batch lifecycle is:
+### Network
 
-1. The administrator deploys the smart contract.
-2. The administrator appoints an authorized regulator.
-3. The regulator approves Manufacturer, Distributor, and Pharmacy wallet addresses.
-4. A manufacturer registers a pharmaceutical batch.
-5. The manufacturer transfers custody to an authorized distributor.
-6. The distributor transfers custody to an authorized pharmacy.
-7. The pharmacy updates the batch status from `InTransit` to `AtPharmacy`.
-8. The pharmacy updates the batch status from `AtPharmacy` to `Dispensed`.
-9. A regulator can verify, flag, or recall a registered batch.
-10. Consumers retrieve batch information and verify its recorded provenance.
+**Polygon Amoy Testnet**
 
-The supported batch lifecycle is:
+Chain ID:
 
-`Manufactured → InTransit → AtPharmacy → Dispensed`
+```text
+80002
+```
 
-A regulator may recall a batch from any non-recalled lifecycle state.
-Flagging a batch records a warning without changing its lifecycle status.
+### Deployed Contract
 
-Major state changes emit blockchain events to provide an auditable
-provenance history.
+```text
+0x741cd835A8b08c32C602Dada4fdf04c339F0EE1b
+```
+
+### Deployment Block
+
+```text
+52898347
+```
+
+The demonstrated stakeholder transactions were executed against this deployed smart contract on Polygon Amoy.
+
+---
+
 ## System Architecture
 
-The high-level architecture shows how pharmaceutical supply-chain stakeholders interact with the Solidity smart contract, web dApp, and optional off-chain storage.
+PharmaTrace consists of three main layers:
 
-![Pharmaceutical Provenance System Architecture](docs/architecture.png)
+```text
+React Web Application
+        |
+        v
+     ethers.js
+        |
+        +-----------------------+
+        |                       |
+        v                       v
+     MetaMask              Read-Only RPC
+        |                       |
+        +-----------+-----------+
+                    |
+                    v
+              Polygon Amoy
+                    |
+                    v
+       PharmaceuticalProvenance.sol
+```
 
+### Write Transactions
 
-## Stakeholder Roles
+Transactions that modify blockchain state require an authorized stakeholder wallet.
+
+```text
+React
+  ↓
+ethers.js
+  ↓
+MetaMask
+  ↓
+Polygon Amoy
+  ↓
+PharmaceuticalProvenance.sol
+```
+
+### Consumer Reads
+
+Consumers do not need MetaMask for public batch verification.
+
+```text
+React
+  ↓
+ethers.js
+  ↓
+Polygon Amoy Read RPC
+  ↓
+PharmaceuticalProvenance.sol
+```
+
+---
+
+## Stakeholder Model
 
 ### Administrator
-- Deploys the smart contract.
-- Appoints authorized regulators using `registerRegulator()`.
-- Does not directly approve supply-chain stakeholders.
 
-### Manufacturer
-- Registers pharmaceutical batches.
-- Becomes the initial custodian of registered batches.
-- Transfers manufactured batches to authorized distributors.
+The wallet that deploys the contract becomes the Administrator.
 
-### Distributor
-- Receives pharmaceutical batches from manufacturers.
-- Transfers in-transit batches to authorized pharmacies.
+Responsibilities:
 
-### Pharmacy
-- Receives pharmaceutical batches from distributors.
-- Updates batch status from `InTransit` to `AtPharmacy`.
-- Marks batches as `Dispensed`.
-- Represents the final supply-chain custodian.
+- Appoint trusted Regulators
+- Establish the authorization hierarchy
+
+Function:
+
+```solidity
+registerRegulator(address account)
+```
 
 ### Regulator
-- Approves Manufacturers, Distributors, and Pharmacies.
-- Verifies registered pharmaceutical batches.
-- Flags suspicious batches with a recorded reason.
-- Recalls pharmaceutical batches when necessary.
+
+Responsibilities:
+
+- Approve Manufacturers
+- Approve Distributors
+- Approve Pharmacies
+- Verify pharmaceutical batches
+- Flag suspicious batches
+- Recall pharmaceutical batches
+
+Functions:
+
+```solidity
+registerStakeholder(address account, Role role)
+verifyBatch(string batchId)
+flagBatch(string batchId, string reason)
+recallBatch(string batchId, string reason)
+```
+
+### Manufacturer
+
+Responsibilities:
+
+- Register pharmaceutical batches
+- Become the initial custodian
+- Transfer batches to authorized Distributors
+
+Functions:
+
+```solidity
+registerBatch(...)
+transferCustody(...)
+```
+
+### Distributor
+
+Responsibilities:
+
+- Receive batches from Manufacturers
+- Transfer batches to authorized Pharmacies
+
+Function:
+
+```solidity
+transferCustody(...)
+```
+
+### Pharmacy
+
+Responsibilities:
+
+- Receive pharmaceutical batches
+- Record arrival at the pharmacy
+- Record final dispensing
+
+Function:
+
+```solidity
+updateBatchStatus(...)
+```
 
 ### Consumer
-- Does not require a blockchain role or wallet for read-only queries.
-- Retrieves pharmaceutical batch information and verification status.
-- Can view recorded flagging and recall information.
 
+Consumers do not require a blockchain role.
 
-## Smart Contract Design
+Consumers can:
 
-The main smart contract is:
+- Search using Batch ID
+- View pharmaceutical information
+- View Manufacturer and current custodian
+- View lifecycle status
+- View regulatory verification
+- View flag and recall warnings
+- View blockchain provenance events
+- Open transactions in Amoy Polygonscan
 
-`contracts/PharmaceuticalProvenance.sol`
+---
 
-The contract currently defines:
+## Authorization Hierarchy
 
-### Data Structures
-- `Role` — identifies authorized stakeholder types.
-- `BatchStatus` — represents the pharmaceutical batch lifecycle.
-- `DrugBatch` — stores the current on-chain state of a registered batch.
+```text
+Administrator
+      |
+      v
+  Regulator
+      |
+      +----------------+----------------+
+      |                |                |
+      v                v                v
+Manufacturer      Distributor        Pharmacy
+```
 
-### Access Control
-The contract uses modifiers to restrict sensitive operations:
+Only the Administrator can appoint Regulators.
 
-- `onlyAdmin`
-- `onlyRole`
-- `batchExists`
-- `onlyCurrentCustodian`
+Only authorized Regulators can approve supply-chain participants.
 
+---
 
-### Core Functions
+## Pharmaceutical Lifecycle
 
-`registerRegulator(address account)`  
-Allows the contract administrator to appoint an authorized regulator.
+The normal lifecycle is:
 
-`registerStakeholder(address account, Role role)`  
-Allows an authorized regulator to approve Manufacturers, Distributors, and Pharmacies.
+```text
+Manufactured
+     |
+     v
+ InTransit
+     |
+     v
+AtPharmacy
+     |
+     v
+ Dispensed
+```
 
-`registerBatch(string batchId, string drugName, uint256 manufactureDate, uint256 expirationDate, string certificateHash)`  
-Allows an authorized manufacturer to register a new pharmaceutical batch.
+A Regulator can independently change a batch to:
 
-`transferCustody(string batchId, address newCustodian)`  
-Transfers a batch from its current custodian to the next authorized supply-chain participant. Recalled or dispensed batches cannot be transferred.
+```text
+Recalled
+```
 
-`updateBatchStatus(string batchId, BatchStatus newStatus)`  
-Allows the current Pharmacy custodian to update a batch from `InTransit` to `AtPharmacy`, and then to `Dispensed`.
+Flagging records a regulatory warning without changing the lifecycle status.
 
-`verifyBatch(string batchId)`  
-Allows an authorized regulator to verify a registered batch that has not been recalled.
+---
 
-`recallBatch(string batchId, string reason)`  
-Allows an authorized regulator to recall a batch and record the recall reason.
+## Smart Contract
 
-`flagBatch(string batchId, string reason)`  
-Allows an authorized regulator to flag a suspicious batch without changing its lifecycle status.
+Main contract:
 
-`getBatch(string batchId)`  
-Returns the current batch information, including its status, verification status, flag status, and flag reason.
+```text
+contracts/PharmaceuticalProvenance.sol
+```
 
-`isBatchVerified(string batchId)`  
-Returns whether a registered batch has been verified by a regulator.
+Solidity:
 
+```text
+^0.8.20
+```
 
+The final Hardhat configuration compiles the contract using Solidity 0.8.20.
+
+---
+
+## Core Data Model
+
+Each pharmaceutical batch is represented by a `DrugBatch` structure containing:
+
+```solidity
+struct DrugBatch {
+    string batchId;
+    string drugName;
+    uint256 manufactureDate;
+    uint256 expirationDate;
+    address manufacturer;
+    address currentCustodian;
+    BatchStatus status;
+    string certificateHash;
+    bool verified;
+    bool flagged;
+    string flagReason;
+    bool exists;
+}
+```
+
+---
+
+## Access Control
+
+The smart contract restricts sensitive operations using Solidity modifiers including:
+
+```solidity
+onlyAdmin
+onlyRole
+batchExists
+onlyCurrentCustodian
+```
+
+Authorization is therefore enforced by the smart contract and not only by the frontend.
+
+---
+
+## Custody Rules
+
+The valid custody route is:
+
+```text
+Manufacturer → Distributor → Pharmacy
+```
+
+The contract rejects invalid operations including:
+
+- Manufacturer transferring directly to a Pharmacy
+- Transfer by a wallet that is not the current custodian
+- Transfer to an unauthorized stakeholder
+- Transfer of a recalled batch
+- Transfer of a dispensed batch
+
+Custody transfers automatically change the batch status to `InTransit`.
+
+---
+
+## Pharmacy Status Rules
+
+The valid manual Pharmacy transitions are:
+
+```text
+InTransit → AtPharmacy
+AtPharmacy → Dispensed
+```
+
+The Pharmacy must also be the current custodian.
+
+Invalid lifecycle transitions are rejected by the smart contract.
+
+---
+
+## Regulatory Controls
+
+### Verification
+
+An authorized Regulator can verify a valid pharmaceutical batch.
+
+The contract prevents invalid verification such as:
+
+- Verification of a recalled batch
+- Verification of a flagged batch
+- Duplicate verification
+
+### Flagging
+
+A Regulator can flag a suspicious batch and store a reason.
+
+Flagging:
+
+- sets `flagged` to `true`
+- stores `flagReason`
+- preserves the existing lifecycle status
+
+### Recall
+
+A Regulator can recall a pharmaceutical batch.
+
+Recall:
+
+- changes the lifecycle status to `Recalled`
+- emits blockchain events
+- prevents future custody transfers
+- prevents new regulatory verification
+
+---
 
 ## Blockchain Events
 
-The smart contract emits the following events:
+The contract emits:
 
-- `StakeholderRegistered` — Records regulator appointments and stakeholder approvals.
-- `BatchRegistered` — Records new pharmaceutical batch registrations.
-- `CustodyTransferred` — Records changes in batch custody.
-- `BatchStatusUpdated` — Records batch lifecycle status changes, including recalls.
-- `BatchVerified` — Records regulatory verification of batches.
-- `BatchRecalled` — Records batch recalls, regulator addresses, and recall reasons.
-- `BatchFlagged` — Records suspicious batch flags, regulator addresses, and flagging reasons.
+```text
+StakeholderRegistered
+BatchRegistered
+CustodyTransferred
+BatchStatusUpdated
+BatchVerified
+BatchFlagged
+BatchRecalled
+```
 
-These events provide an auditable history of important pharmaceutical supply-chain operations without duplicating the entire transaction history in contract storage.
+These events provide an auditable history of important pharmaceutical supply-chain operations.
 
+The frontend displays event information including:
+
+- Event type
+- Blockchain timestamp
+- Block number
+- Transaction hash
+- Custody changes
+- Lifecycle status changes
+- Regulatory actions
+
+Each displayed provenance event includes a link to the corresponding Amoy Polygonscan transaction.
+
+---
+
+## Event-Based Provenance History
+
+The consumer interface retrieves actual events emitted by the deployed Polygon Amoy contract.
+
+During development, scanning from the contract deployment block to the latest Amoy block became increasingly inefficient as the testnet continued producing blocks.
+
+The final prototype therefore uses a lightweight registration-block index and bounded event-query windows.
+
+Existing demonstration batches use their real registration blocks:
+
+```text
+MED-AMOY-001 → 52900784
+MED-AMOY-002 → 54429600
+MED-AMOY-003 → 54430750
+```
+
+For future batches registered through PharmaTrace, the registration block is automatically recorded after transaction confirmation.
+
+The block index is used only to determine where event retrieval should begin. The provenance events, transaction hashes, timestamps, and block numbers are still retrieved from Polygon Amoy.
+
+This reduced unnecessary historical RPC scanning while preserving real blockchain provenance.
+
+---
+
+## Demonstration Batches
+
+### MED-AMOY-001
+
+Drug:
+
+```text
+Amoxicillin 500mg
+```
+
+Purpose:
+
+Complete successful pharmaceutical lifecycle and regulatory verification.
+
+Result:
+
+```text
+Manufactured
+→ Distributor
+→ Pharmacy
+→ At Pharmacy
+→ Dispensed
+→ Regulator Verified
+```
+
+Blockchain provenance:
+
+```text
+8 events
+```
+
+---
+
+### MED-AMOY-002
+
+Drug:
+
+```text
+Azithromycin 250mg
+```
+
+Purpose:
+
+Anti-counterfeit, flagging, and recall testing.
+
+Result:
+
+```text
+Manufactured
+→ Flagged
+→ Recalled
+```
+
+Flag reason:
+
+```text
+Suspicious certificate information
+```
+
+Blockchain provenance:
+
+```text
+4 events
+```
+
+---
+
+### MED-AMOY-003
+
+Drug:
+
+```text
+Metformin 500mg
+```
+
+Purpose:
+
+Additional custody, lifecycle, and security testing.
+
+Result:
+
+```text
+Manufactured
+→ Distributor
+→ Pharmacy
+→ At Pharmacy
+→ Dispensed
+```
+
+Blockchain provenance:
+
+```text
+7 events
+```
+
+---
+
+## Security and Negative Testing
+
+The deployed contract was tested against invalid and unauthorized operations.
+
+| Test | Expected Result | Result |
+|---|---|---|
+| Transfer recalled batch | Rejected | PASS |
+| Verify recalled batch | Rejected | PASS |
+| Register duplicate Batch ID | Rejected | PASS |
+| Manufacturer transfers directly to Pharmacy | Rejected | PASS |
+| Wrong stakeholder performs restricted action | Rejected | PASS |
+| Non-custodian attempts custody transfer | Rejected | PASS |
+
+Observed smart-contract rejection messages included:
+
+```text
+Cannot transfer recalled or dispensed batch
+Cannot verify a recalled batch
+Batch already exists
+Manufacturer can transfer only to Distributor
+Caller does not have the required role
+Caller is not the current custodian
+```
+
+These tests demonstrate that stakeholder authorization, custody restrictions, lifecycle rules, and recall protections are enforced on-chain.
+
+---
+
+## Gas Analysis
+
+Gas usage was measured from successful Polygon Amoy transactions.
+
+| Operation | Gas Used | Transaction Fee |
+|---|---:|---:|
+| Register Batch | 248,862 | 0.01493172 POL |
+| Manufacturer → Distributor | 58,999 | 0.00353994 POL |
+| Distributor → Pharmacy | 59,784 | 0.00358704 POL |
+| Mark At Pharmacy | 46,614 | 0.00279684 POL |
+| Mark Dispensed | 46,697 | 0.00280182 POL |
+| Verify Batch | 70,054 | 0.00210162 POL |
+| Flag Batch | 145,325 | 0.00871950 POL |
+| Recall Batch | 51,312 | 0.00307872 POL |
+
+### Gas Findings
+
+`registerBatch()` was the most expensive recurring operation at:
+
+```text
+248,862 gas
+```
+
+This is expected because registration creates and stores the complete pharmaceutical batch record.
+
+`flagBatch()` was the second most expensive measured operation at:
+
+```text
+145,325 gas
+```
+
+Flagging stores both regulatory state and a variable-length reason string.
+
+Custody transfers required approximately:
+
+```text
+59,000 gas
+```
+
+Pharmacy lifecycle updates required approximately:
+
+```text
+46,600 gas
+```
+
+Transaction fees cannot be compared solely as a measure of smart-contract complexity because they also depend on the gas price at the time of execution.
+
+Therefore, **Gas Used** is the primary metric used to compare operation cost.
+
+---
+
+## Scalability Findings
+
+### On-Chain Storage
+
+Creating new pharmaceutical records is more expensive than updating existing state.
+
+A production implementation should therefore keep essential provenance state on-chain while storing large documents off-chain and recording only hashes or references on-chain.
+
+The `certificateHash` field supports this architecture.
+
+### Historical Event Queries
+
+Development testing exposed an important scalability limitation.
+
+Scanning blockchain logs from deployment to the latest block becomes increasingly expensive as chain history grows.
+
+The prototype initially experienced:
+
+- large `eth_getLogs` ranges
+- RPC rate limiting
+- slow provenance retrieval
+
+The final implementation reduces this cost by using registration-block indexes and bounded lifecycle windows.
+
+A production implementation should additionally consider:
+
+- indexing `batchId` in Solidity event parameters
+- a dedicated blockchain event indexer
+- an event database or subgraph
+- caching frequently requested provenance records
+
+---
+
+## Frontend
+
+The web application uses:
+
+- React
+- Vite
+- ethers.js
+- MetaMask
+- Polygon Amoy RPC
+
+Main frontend structure:
+
+```text
+frontend/src/
+|
+|-- App.jsx
+|-- App.css
+|
+|-- components/
+|   |-- BatchVerification.jsx
+|   |-- ManufacturerPanel.jsx
+|   |-- RegulatorPanel.jsx
+|   |-- SupplyChainPanels.jsx
+|
+|-- contract/
+    |-- contractConfig.js
+    |-- contractService.js
+    |-- provenanceService.js
+```
+
+---
+
+## Frontend Features
+
+The application includes:
+
+- MetaMask wallet connection
+- Polygon Amoy network validation
+- Administrator operations
+- Regulator operations
+- Manufacturer operations
+- Distributor operations
+- Pharmacy operations
+- Public consumer verification
+- Smooth navigation between stakeholder panels
+- Transaction confirmation handling
+- Smart-contract revert messages
+- Regulatory warning display
+- Recall notices
+- Lifecycle visualization
+- Real blockchain event history
+- Amoy Polygonscan transaction links
+
+---
+
+## Transaction Reliability
+
+Write transactions are signed through MetaMask.
+
+The frontend uses bounded confirmation waiting so a slow RPC response does not leave the application indefinitely displaying:
+
+```text
+Processing...
+```
+
+If confirmation takes longer than expected, PharmaTrace reports that the transaction was submitted and displays its transaction hash so it can be independently verified.
+
+---
 
 ## Repository Structure
 
-    CSE540-Pharmaceutical-Provenance/
-    |
-    |-- README.md
-    |
-    |-- contracts/
-    |   |-- PharmaceuticalProvenance.sol
-    |
-    |-- docs/
-        |-- architecture.png
+```text
+CSE540-Pharmaceutical-Provenance/
+|
+|-- contracts/
+|   |-- PharmaceuticalProvenance.sol
+|
+|-- docs/
+|   |-- architecture.png
+|
+|-- frontend/
+|   |-- src/
+|   |   |-- components/
+|   |   |-- contract/
+|   |   |-- App.jsx
+|   |   |-- App.css
+|   |
+|   |-- package.json
+|
+|-- scripts/
+|   |-- deploy.ts
+|
+|-- hardhat.config.ts
+|-- package.json
+|-- tsconfig.json
+|-- README.md
+```
 
-The `docs` directory is intended for supporting project documentation and architecture diagrams.
+---
 
-## Dependencies and Tools
+## Installation
 
-The current Smart Contract Design Draft uses:
+### Prerequisites
 
-- Solidity `^0.8.20`
-- Remix IDE
-- Ethereum Virtual Machine (EVM)
-- Polygon Amoy Testnet for planned testnet deployment
-- MetaMask for planned wallet interaction
-- GitHub for source-code management and team collaboration
+Install:
 
-Future development may use Ethers.js for web application integration and IPFS for optional off-chain certificate storage.
+- Node.js
+- npm
+- Git
+- MetaMask for stakeholder write transactions
 
-## Setup
+### Clone the Repository
 
-### 1. Clone the Repository
+```bash
+git clone https://github.com/madhurika6232/CSE540-Pharmaceutical-Provenance.git
 
-    git clone https://github.com/madhurika6232/CSE540-Pharmaceutical-Provenance.git
+cd CSE540-Pharmaceutical-Provenance
+```
 
-    cd CSE540-Pharmaceutical-Provenance
+### Install Smart Contract Dependencies
 
-Alternatively, the Solidity contract can be opened directly in Remix IDE.
+```bash
+npm install
+```
 
-### 2. Open the Contract in Remix
+### Compile
+
+```bash
+npx hardhat compile
+```
+
+---
+
+## Environment Variables
+
+Create a `.env` file in the project root.
+
+Example:
+
+```text
+AMOY_RPC_URL=https://polygon-amoy-bor-rpc.publicnode.com
+AMOY_PRIVATE_KEY=YOUR_PRIVATE_KEY
+```
+
+**Never commit `.env`, private keys, or wallet recovery phrases to GitHub.**
+
+Environment files are excluded through `.gitignore`.
+
+---
+
+## Deploy to Polygon Amoy
+
+Deployment script:
+
+```text
+scripts/deploy.ts
+```
+
+Deploy using:
+
+```bash
+npx hardhat run scripts/deploy.ts --network amoy
+```
+
+The current deployed PharmaTrace contract is:
+
+```text
+0x741cd835A8b08c32C602Dada4fdf04c339F0EE1b
+```
+
+---
+
+## Run the Frontend
+
+Navigate to the frontend:
+
+```bash
+cd frontend
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start Vite:
+
+```bash
+npm run dev
+```
 
 Open:
 
-https://remix.ethereum.org
+```text
+http://localhost:5173
+```
 
-Create or import:
+---
 
-    contracts/PharmaceuticalProvenance.sol
+## Using PharmaTrace
 
-### 3. Compile
+### Consumer Verification
 
-Use a Solidity compiler compatible with:
+Consumers can search the existing demonstration batches:
 
-    pragma solidity ^0.8.20;
+```text
+MED-AMOY-001
+MED-AMOY-002
+MED-AMOY-003
+```
 
+Consumer verification does not require MetaMask.
 
-The updated smart contract was successfully compiled using Solidity 0.8.34 in Remix IDE. The contract specifies `pragma solidity ^0.8.20`, which is compatible with this compiler version.
+### Blockchain Transactions
 
-### 4. Local Deployment
+Administrator, Regulator, Manufacturer, Distributor, and Pharmacy operations require:
 
-For local testing in Remix:
+1. MetaMask
+2. Polygon Amoy Testnet
+3. The appropriate authorized wallet
+4. Test POL for gas
 
-1. Open **Deploy & Run Transactions**.
-2. Select **Remix VM** as the environment.
-3. Select `PharmaceuticalProvenance`.
-4. Deploy the contract.
-5. The deploying wallet becomes the contract administrator.
+---
 
-No constructor parameters are required.
+## Known Limitations
 
-## Basic Usage
+PharmaTrace is an academic prototype.
 
-The following example demonstrates the intended workflow.
+Current limitations include:
 
+- simulated pharmaceutical information
+- testnet-only deployment
+- no production KYC or enterprise identity system
+- no pharmaceutical ERP integration
+- no external regulatory database integration
+- certificate references are demonstrated without a complete IPFS document-management workflow
+- lightweight prototype event indexing
+- no production backend/indexing infrastructure
+- no QR-scanning workflow
 
-### Register Stakeholders
+---
 
-First, the contract administrator appoints an authorized regulator:
+## Future Improvements
 
-`registerRegulator(regulatorAddress)`
+Potential extensions include:
 
-The authorized regulator then approves Manufacturer, Distributor, and Pharmacy wallet addresses:
+- indexed `batchId` Solidity events
+- production blockchain event indexer
+- IPFS certificate storage
+- QR-code batch verification
+- GS1-compatible pharmaceutical identifiers
+- ERP integration
+- regulator identity verification
+- automated counterfeit alerts
+- richer provenance analytics
+- production Polygon deployment
+- upgradeable smart-contract architecture
 
-`registerStakeholder(account, role)`
+---
 
-Role values are:
+## Project Status
 
-- `0` = None
-- `1` = Manufacturer
-- `2` = Distributor
-- `3` = Pharmacy
-- `4` = Regulator
+The core PharmaTrace implementation is complete and tested on Polygon Amoy.
 
-Only the administrator can appoint regulators, while only authorized regulators can approve supply-chain stakeholders.
+Completed work includes:
 
+- Solidity smart contract
+- Polygon Amoy deployment
+- React web application
+- ethers.js integration
+- MetaMask transaction signing
+- stakeholder authorization
+- pharmaceutical batch registration
+- custody transfers
+- pharmacy lifecycle updates
+- regulator verification
+- suspicious-batch flagging
+- recalls
+- public consumer verification
+- event-based provenance history
+- negative/security testing
+- gas analysis
+- event-history scalability optimization
 
-### Register a Pharmaceutical Batch
-
-Switch to a registered Manufacturer account and call:
-
-    registerBatch(
-        "MED-2026-001",
-        "Amoxicillin 500mg",
-        1767225600,
-        1830297600,
-        "QmDemoCertificateHash001"
-    )
-
-The manufacturer becomes the initial custodian and the batch begins with the `Manufactured` status.
-
-### Transfer Custody
-
-The current custodian can call:
-
-    transferCustody("MED-2026-001", newCustodianAddress)
-
-A successful transfer changes the current custodian and sets the batch status to `InTransit`.
-
-
-### Update Batch Status
-
-Only the current Pharmacy custodian can manually update a batch's lifecycle status.
-
-Call:
-
-`updateBatchStatus("MED-2026-001", newStatus)`
-
-Batch status values are:
-
-- `0` = Manufactured
-- `1` = InTransit
-- `2` = AtPharmacy
-- `3` = Dispensed
-- `4` = Recalled
-
-Valid manual status transitions are:
-
-- `InTransit` → `AtPharmacy`
-- `AtPharmacy` → `Dispensed`
-
-Custody transfers automatically set the status to `InTransit`.
-
-The `Recalled` status can only be assigned by an authorized regulator using `recallBatch()`. Recalled or dispensed batches cannot be transferred.
-
-
-
-### Verify the Batch
-
-An authorized Regulator can verify a registered pharmaceutical batch that has not been recalled:
-
-`verifyBatch("MED-2026-001")`
-
-A batch can only be verified once.
-
-### Flag a Suspicious Batch
-
-An authorized Regulator can flag a suspicious batch and record the reason:
-
-`flagBatch("MED-2026-001", "Suspected counterfeit packaging")`
-
-Flagging sets the batch's `flagged` field to `true` and stores the `flagReason` without changing its lifecycle status.
-
-A batch cannot be flagged more than once or flagged after recall.
-
-### Recall a Batch
-
-An authorized Regulator can recall a pharmaceutical batch:
-
-`recallBatch("MED-2026-001", "Product safety concern")`
-
-Recalling changes the lifecycle status to `Recalled` and emits `BatchStatusUpdated` and `BatchRecalled` events.
-
-Recalled batches cannot be transferred, dispensed, or newly verified.
-
-
-### Retrieve Provenance Information
-
-Anyone can use the read-only functions:
-
-    getBatch("MED-2026-001")
-
-and:
-
-    isBatchVerified("MED-2026-001")
-
-to retrieve the current batch information and regulatory verification status.
-
-
-## Current Development Status
-
-The Smart Contract Design Draft currently includes:
-
-- Smart contract structure and interfaces
-- Stakeholder role definitions
-- Pharmaceutical batch data model
-- Administrator-controlled regulator appointment
-- Regulator-controlled stakeholder approval
-- Role-based access control
-- Pharmaceutical batch registration
-- Manufacturer-to-distributor custody transfer
-- Distributor-to-pharmacy custody transfer
-- Batch lifecycle status updates
-- Regulatory batch verification
-- Batch flagging with recorded reasons
-- Batch recall functionality
-- Blockchain events for major operations
-- Public read-only provenance functions
-- Successful Solidity compilation using version 0.8.34 in Remix IDE
-
-The implemented batch lifecycle is:
-
-`Manufactured → InTransit → AtPharmacy → Dispensed`
-
-Authorized regulators can recall a batch from any non-recalled lifecycle state. They can also flag suspicious batches without changing their lifecycle status.
-
-The updated contract has been successfully compiled in Remix IDE. End-to-end transaction testing and deployment validation remain planned for subsequent development.
-
-
-## Planned Development
-
-Later project milestones will extend the current foundation with:
-
-- Polygon Amoy Testnet deployment
-- MetaMask integration
-- Web-based dApp interface
-- Consumer provenance visualization
-- QR-based batch lookup, if time permits
-- Optional IPFS-backed certificate storage
-- Additional testing and gas-cost analysis
+---
 
 ## Team Members
 
@@ -392,3 +949,10 @@ Later project milestones will extend the current foundation with:
 - Anvitha Nagireddy
 - Charan Kappala
 - Guru Charan Alla
+
+---
+
+## Course
+
+**CSE 540 — Engineering Blockchain Applications**  
+**Fall B 2026**

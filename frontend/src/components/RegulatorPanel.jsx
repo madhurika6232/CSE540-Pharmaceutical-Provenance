@@ -3,6 +3,7 @@ import { useState } from 'react'
 import {
   getTransactionError,
   getWriteContract,
+  waitForTransaction,
 } from '../contract/contractService'
 
 function RegulatorPanel() {
@@ -71,6 +72,10 @@ function RegulatorPanel() {
       }))
     }
 
+  // =========================================================
+  // SHARED REGULATOR TRANSACTION
+  // =========================================================
+
   const runTransaction =
     async (
       transactionFunction,
@@ -93,27 +98,53 @@ function RegulatorPanel() {
           'Transaction submitted. Waiting for confirmation...'
         )
 
-        await transaction.wait()
+        const confirmation =
+          await waitForTransaction(
+            transaction
+          )
 
-        setMessage(successMessage)
+        if (confirmation.timedOut) {
+          setMessage(
+            `Transaction was submitted to Polygon Amoy. Confirmation is taking longer than expected. Transaction: ${transaction.hash}`
+          )
 
-        return true
+          return {
+            success: false,
+            submitted: true,
+          }
+        }
+
+        setMessage(
+          successMessage
+        )
+
+        return {
+          success: true,
+          submitted: true,
+        }
       } catch (err) {
         setError(
           getTransactionError(err)
         )
 
-        return false
+        return {
+          success: false,
+          submitted: false,
+        }
       } finally {
         setLoading(false)
       }
     }
 
+  // =========================================================
+  // REGISTER STAKEHOLDER
+  // =========================================================
+
   const handleRegisterStakeholder =
     async (event) => {
       event.preventDefault()
 
-      const success =
+      const result =
         await runTransaction(
           (contract) =>
             contract.registerStakeholder(
@@ -123,13 +154,17 @@ function RegulatorPanel() {
           'Stakeholder approved successfully.'
         )
 
-      if (success) {
+      if (result.success) {
         setStakeholder({
           address: '',
           role: '1',
         })
       }
     }
+
+  // =========================================================
+  // VERIFY BATCH
+  // =========================================================
 
   const handleVerifyBatch =
     async (event) => {
@@ -138,7 +173,7 @@ function RegulatorPanel() {
       const currentBatchId =
         verifyBatchId.trim()
 
-      const success =
+      const result =
         await runTransaction(
           (contract) =>
             contract.verifyBatch(
@@ -147,10 +182,14 @@ function RegulatorPanel() {
           `Batch ${currentBatchId} verified successfully.`
         )
 
-      if (success) {
+      if (result.success) {
         setVerifyBatchId('')
       }
     }
+
+  // =========================================================
+  // FLAG BATCH
+  // =========================================================
 
   const handleFlagBatch =
     async (event) => {
@@ -159,7 +198,7 @@ function RegulatorPanel() {
       const currentBatchId =
         flagData.batchId.trim()
 
-      const success =
+      const result =
         await runTransaction(
           (contract) =>
             contract.flagBatch(
@@ -169,13 +208,17 @@ function RegulatorPanel() {
           `Batch ${currentBatchId} flagged successfully.`
         )
 
-      if (success) {
+      if (result.success) {
         setFlagData({
           batchId: '',
           reason: '',
         })
       }
     }
+
+  // =========================================================
+  // RECALL BATCH
+  // =========================================================
 
   const handleRecallBatch =
     async (event) => {
@@ -184,7 +227,7 @@ function RegulatorPanel() {
       const currentBatchId =
         recallData.batchId.trim()
 
-      const success =
+      const result =
         await runTransaction(
           (contract) =>
             contract.recallBatch(
@@ -194,7 +237,7 @@ function RegulatorPanel() {
           `Batch ${currentBatchId} recalled successfully.`
         )
 
-      if (success) {
+      if (result.success) {
         setRecallData({
           batchId: '',
           reason: '',
@@ -207,7 +250,9 @@ function RegulatorPanel() {
       className="action-panel"
       id="regulator-panel"
     >
+
       <div className="panel-heading">
+
         <div>
           <span className="panel-label">
             Regulator
@@ -224,6 +269,7 @@ function RegulatorPanel() {
           manage verification, warnings,
           and recalls.
         </p>
+
       </div>
 
       {message && (
@@ -239,6 +285,10 @@ function RegulatorPanel() {
       )}
 
       <div className="regulator-grid">
+
+        {/* =================================================
+            APPROVE STAKEHOLDER
+        ================================================== */}
 
         <form
           className="operation-card"
@@ -302,9 +352,15 @@ function RegulatorPanel() {
             className="primary-action"
             disabled={loading}
           >
-            Approve Stakeholder
+            {loading
+              ? 'Processing...'
+              : 'Approve Stakeholder'}
           </button>
         </form>
+
+        {/* =================================================
+            VERIFY BATCH
+        ================================================== */}
 
         <form
           className="operation-card"
@@ -331,12 +387,13 @@ function RegulatorPanel() {
                   event.target.value
                 )
               }
-              placeholder="MED-2026-001"
+              placeholder="MED-AMOY-001"
               required
             />
           </label>
 
           <div className="workflow-note">
+
             <strong>
               Regulatory Verification
             </strong>
@@ -346,6 +403,7 @@ function RegulatorPanel() {
               cannot receive new
               verification.
             </span>
+
           </div>
 
           <button
@@ -353,9 +411,15 @@ function RegulatorPanel() {
             className="primary-action"
             disabled={loading}
           >
-            Verify Batch
+            {loading
+              ? 'Processing...'
+              : 'Verify Batch'}
           </button>
         </form>
+
+        {/* =================================================
+            FLAG BATCH
+        ================================================== */}
 
         <form
           className="operation-card"
@@ -375,7 +439,7 @@ function RegulatorPanel() {
               onChange={
                 handleFlagChange
               }
-              placeholder="MED-2026-002"
+              placeholder="MED-AMOY-002"
               required
             />
           </label>
@@ -399,9 +463,15 @@ function RegulatorPanel() {
             className="warning-action"
             disabled={loading}
           >
-            Flag Batch
+            {loading
+              ? 'Processing...'
+              : 'Flag Batch'}
           </button>
         </form>
+
+        {/* =================================================
+            RECALL BATCH
+        ================================================== */}
 
         <form
           className="operation-card"
@@ -423,7 +493,7 @@ function RegulatorPanel() {
               onChange={
                 handleRecallChange
               }
-              placeholder="MED-2026-002"
+              placeholder="MED-AMOY-002"
               required
             />
           </label>
@@ -447,7 +517,9 @@ function RegulatorPanel() {
             className="danger-action"
             disabled={loading}
           >
-            Recall Batch
+            {loading
+              ? 'Processing...'
+              : 'Recall Batch'}
           </button>
         </form>
 

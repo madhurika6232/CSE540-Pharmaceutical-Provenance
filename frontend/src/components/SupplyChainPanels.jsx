@@ -3,6 +3,7 @@ import { useState } from 'react'
 import {
   getTransactionError,
   getWriteContract,
+  waitForTransaction,
 } from '../contract/contractService'
 
 function SupplyChainPanels() {
@@ -33,6 +34,10 @@ function SupplyChainPanels() {
   const [loading, setLoading] =
     useState(false)
 
+  // =========================================================
+  // SHARED TRANSACTION HANDLER
+  // =========================================================
+
   const runTransaction =
     async (
       transactionFunction,
@@ -55,27 +60,53 @@ function SupplyChainPanels() {
           'Transaction submitted. Waiting for confirmation...'
         )
 
-        await transaction.wait()
+        const confirmation =
+          await waitForTransaction(
+            transaction
+          )
 
-        setMessage(successMessage)
+        if (confirmation.timedOut) {
+          setMessage(
+            `Transaction was submitted to Polygon Amoy. Confirmation is taking longer than expected. Transaction: ${transaction.hash}`
+          )
 
-        return true
+          return {
+            success: false,
+            submitted: true,
+          }
+        }
+
+        setMessage(
+          successMessage
+        )
+
+        return {
+          success: true,
+          submitted: true,
+        }
       } catch (err) {
         setError(
           getTransactionError(err)
         )
 
-        return false
+        return {
+          success: false,
+          submitted: false,
+        }
       } finally {
         setLoading(false)
       }
     }
 
+  // =========================================================
+  // ADMIN — REGISTER REGULATOR
+  // =========================================================
+
   const handleRegisterRegulator =
     async (event) => {
       event.preventDefault()
 
-      const success =
+      const result =
         await runTransaction(
           (contract) =>
             contract.registerRegulator(
@@ -84,10 +115,14 @@ function SupplyChainPanels() {
           'Regulator appointed successfully.'
         )
 
-      if (success) {
+      if (result.success) {
         setRegulatorAddress('')
       }
     }
+
+  // =========================================================
+  // DISTRIBUTOR INPUT
+  // =========================================================
 
   const handleDistributorChange =
     (event) => {
@@ -102,6 +137,10 @@ function SupplyChainPanels() {
       )
     }
 
+  // =========================================================
+  // DISTRIBUTOR → PHARMACY
+  // =========================================================
+
   const handleDistributorTransfer =
     async (event) => {
       event.preventDefault()
@@ -109,7 +148,7 @@ function SupplyChainPanels() {
       const currentBatchId =
         distributorData.batchId.trim()
 
-      const success =
+      const result =
         await runTransaction(
           (contract) =>
             contract.transferCustody(
@@ -121,13 +160,17 @@ function SupplyChainPanels() {
           `Batch ${currentBatchId} transferred to the pharmacy successfully.`
         )
 
-      if (success) {
+      if (result.success) {
         setDistributorData({
           batchId: '',
           pharmacyAddress: '',
         })
       }
     }
+
+  // =========================================================
+  // PHARMACY — AT PHARMACY
+  // =========================================================
 
   const handleAtPharmacy =
     async (event) => {
@@ -146,9 +189,15 @@ function SupplyChainPanels() {
       )
     }
 
+  // =========================================================
+  // PHARMACY — DISPENSED
+  // =========================================================
+
   const handleDispensed =
     async () => {
-      if (!pharmacyBatchId.trim()) {
+      if (
+        !pharmacyBatchId.trim()
+      ) {
         setError(
           'Please enter a batch ID.'
         )
@@ -159,7 +208,7 @@ function SupplyChainPanels() {
       const currentBatchId =
         pharmacyBatchId.trim()
 
-      const success =
+      const result =
         await runTransaction(
           (contract) =>
             contract.updateBatchStatus(
@@ -169,7 +218,7 @@ function SupplyChainPanels() {
           `Batch ${currentBatchId} marked Dispensed successfully.`
         )
 
-      if (success) {
+      if (result.success) {
         setPharmacyBatchId('')
       }
     }
@@ -189,13 +238,16 @@ function SupplyChainPanels() {
         </div>
       )}
 
-      {/* ADMIN */}
+      {/* ===================================================
+          ADMIN
+      ==================================================== */}
 
       <section
         className="action-panel"
         id="admin-panel"
       >
         <div className="panel-heading">
+
           <div>
             <span className="panel-label">
               Administrator
@@ -211,6 +263,7 @@ function SupplyChainPanels() {
             who can authorize supply-chain
             participants.
           </p>
+
         </div>
 
         <div className="single-operation-grid">
@@ -242,6 +295,7 @@ function SupplyChainPanels() {
             </label>
 
             <div className="workflow-note">
+
               <strong>
                 Authorization Model
               </strong>
@@ -250,6 +304,7 @@ function SupplyChainPanels() {
                 Administrator → Regulator
                 → Supply-chain stakeholders
               </span>
+
             </div>
 
             <button
@@ -257,20 +312,25 @@ function SupplyChainPanels() {
               className="primary-action"
               disabled={loading}
             >
-              Appoint Regulator
+              {loading
+                ? 'Processing...'
+                : 'Appoint Regulator'}
             </button>
           </form>
 
         </div>
       </section>
 
-      {/* DISTRIBUTOR */}
+      {/* ===================================================
+          DISTRIBUTOR
+      ==================================================== */}
 
       <section
         className="action-panel"
         id="distributor-panel"
       >
         <div className="panel-heading">
+
           <div>
             <span className="panel-label">
               Distributor
@@ -286,6 +346,7 @@ function SupplyChainPanels() {
             pharmaceutical batch to an
             authorized pharmacy.
           </p>
+
         </div>
 
         <div className="single-operation-grid">
@@ -312,7 +373,7 @@ function SupplyChainPanels() {
                 onChange={
                   handleDistributorChange
                 }
-                placeholder="MED-2026-001"
+                placeholder="MED-AMOY-001"
                 required
               />
             </label>
@@ -336,6 +397,7 @@ function SupplyChainPanels() {
             </label>
 
             <div className="workflow-note">
+
               <strong>
                 Allowed transition
               </strong>
@@ -343,6 +405,7 @@ function SupplyChainPanels() {
               <span>
                 Distributor → Pharmacy
               </span>
+
             </div>
 
             <button
@@ -350,20 +413,25 @@ function SupplyChainPanels() {
               className="primary-action"
               disabled={loading}
             >
-              Transfer Custody
+              {loading
+                ? 'Processing...'
+                : 'Transfer Custody'}
             </button>
           </form>
 
         </div>
       </section>
 
-      {/* PHARMACY */}
+      {/* ===================================================
+          PHARMACY
+      ==================================================== */}
 
       <section
         className="action-panel"
         id="pharmacy-panel"
       >
         <div className="panel-heading">
+
           <div>
             <span className="panel-label">
               Pharmacy
@@ -378,6 +446,7 @@ function SupplyChainPanels() {
             Record pharmacy arrival and
             final dispensing of a batch.
           </p>
+
         </div>
 
         <div className="single-operation-grid">
@@ -403,17 +472,33 @@ function SupplyChainPanels() {
                     event.target.value
                   )
                 }
-                placeholder="MED-2026-001"
+                placeholder="MED-AMOY-001"
                 required
               />
             </label>
 
             <div className="status-flow">
-              <span>In Transit</span>
-              <span>→</span>
-              <span>At Pharmacy</span>
-              <span>→</span>
-              <span>Dispensed</span>
+
+              <span>
+                In Transit
+              </span>
+
+              <span>
+                →
+              </span>
+
+              <span>
+                At Pharmacy
+              </span>
+
+              <span>
+                →
+              </span>
+
+              <span>
+                Dispensed
+              </span>
+
             </div>
 
             <button
@@ -421,19 +506,25 @@ function SupplyChainPanels() {
               className="primary-action"
               disabled={loading}
             >
-              Mark At Pharmacy
+              {loading
+                ? 'Processing...'
+                : 'Mark At Pharmacy'}
             </button>
 
             <button
               type="button"
               className="secondary-action"
-              onClick={handleDispensed}
+              onClick={
+                handleDispensed
+              }
               disabled={
                 loading ||
                 !pharmacyBatchId
               }
             >
-              Mark Dispensed
+              {loading
+                ? 'Processing...'
+                : 'Mark Dispensed'}
             </button>
           </form>
 

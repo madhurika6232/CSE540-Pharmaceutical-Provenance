@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { BrowserProvider, Contract } from 'ethers'
 
 import {
-  CONTRACT_ADDRESS,
-  CONTRACT_ABI,
-} from '../contract/contractConfig'
+  getReadContract,
+  getReadProvider,
+} from '../contract/contractService'
 
 import {
   getBatchProvenance,
@@ -21,141 +20,256 @@ const STATUS_LABELS = {
 function BatchVerification() {
   const [batchId, setBatchId] = useState('')
   const [batch, setBatch] = useState(null)
+
   const [provenance, setProvenance] = useState([])
+
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+
+  const [
+    provenanceLoading,
+    setProvenanceLoading,
+  ] = useState(false)
+
+  const [
+    provenanceError,
+    setProvenanceError,
+  ] = useState('')
+
+  const [
+    activeProvider,
+    setActiveProvider,
+  ] = useState(null)
+
+  const [
+    activeBatchId,
+    setActiveBatchId,
+  ] = useState('')
+
+  // =========================================================
+  // DATE FORMATTING
+  // =========================================================
+
+  const formatDate = (timestamp) => {
+    const value = Number(timestamp)
+
+    if (!value) {
+      return 'Not available'
+    }
+
+    /*
+     * Use UTC because the pharmaceutical dates were
+     * originally converted to Unix timestamps in UTC.
+     *
+     * This prevents dates such as 11/14 from appearing
+     * as 11/13 in U.S. time zones.
+     */
+    const date = new Date(value * 1000)
+
+    const month = String(
+      date.getUTCMonth() + 1
+    ).padStart(2, '0')
+
+    const day = String(
+      date.getUTCDate()
+    ).padStart(2, '0')
+
+    const year =
+      date.getUTCFullYear()
+
+    return `${month}/${day}/${year}`
+  }
+
+  // =========================================================
+  // LOAD BLOCKCHAIN EVENT HISTORY
+  // =========================================================
+
+  const loadProvenance = async (
+    provider,
+    normalizedBatchId
+  ) => {
+    setProvenance([])
+    setProvenanceError('')
+    setProvenanceLoading(true)
+
+    try {
+      /*
+       * Do not allow historical RPC retrieval to leave
+       * the UI loading forever.
+       */
+      const history =
+        await Promise.race([
+          getBatchProvenance(
+            provider,
+            normalizedBatchId
+          ),
+
+          new Promise((_, reject) =>
+            setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    'Event history request timed out.'
+                  )
+                ),
+              15000
+            )
+          ),
+        ])
+
+      setProvenance(history)
+    } catch (err) {
+      console.error(
+        'Provenance history error:',
+        err
+      )
+
+      setProvenanceError(
+        'Blockchain event history is temporarily unavailable. The current batch data is still valid.'
+      )
+    } finally {
+      setProvenanceLoading(false)
+    }
+  }
+
+  // =========================================================
+  // RETRY EVENT HISTORY
+  // =========================================================
+
+  const handleRetryProvenance =
+    async () => {
+      if (
+        !activeProvider ||
+        !activeBatchId
+      ) {
+        return
+      }
+
+      await loadProvenance(
+        activeProvider,
+        activeBatchId
+      )
+    }
+
+  // =========================================================
+  // VERIFY BATCH
+  // =========================================================
 
   const handleVerify = async (event) => {
     event.preventDefault()
 
     setError('')
     setBatch(null)
-    setProvenance([])
 
-    const normalizedBatchId = batchId.trim()
+    setProvenance([])
+    setProvenanceError('')
+    setProvenanceLoading(false)
+
+    const normalizedBatchId =
+      batchId.trim()
 
     if (!normalizedBatchId) {
-      setError('Please enter a batch ID.')
+      setError(
+        'Please enter a batch ID.'
+      )
+
       return
     }
 
     try {
       setLoading(true)
 
-      if (!window.ethereum) {
-        setError(
-          'MetaMask is required to access Polygon Amoy.'
+      /*
+       * Consumer verification uses the dedicated
+       * read-only Polygon Amoy RPC.
+       *
+       * MetaMask is NOT required for public batch
+       * verification.
+       */
+      const provider =
+        getReadProvider()
+
+      const contract =
+        getReadContract()
+
+      // -----------------------------------------------------
+      // CURRENT ON-CHAIN BATCH STATE
+      // -----------------------------------------------------
+
+      const result =
+        await contract.getBatch(
+          normalizedBatchId
         )
-        return
-      }
-
-      const provider = new BrowserProvider(
-        window.ethereum
-      )
-
-      const network = await provider.getNetwork()
-
-      if (network.chainId !== 80002n) {
-        setError(
-          'Please switch MetaMask to Polygon Amoy Testnet.'
-        )
-        return
-      }
-
-      const contract = new Contract(
-        CONTRACT_ADDRESS,
-        CONTRACT_ABI,
-        provider
-      )
 
       // -----------------------------------------------------
-      // CURRENT BATCH STATE
-      // -----------------------------------------------------
-
-      const result = await contract.getBatch(
-        normalizedBatchId
-      )
-
-      // -----------------------------------------------------
-      // REAL BLOCKCHAIN EVENT HISTORY
-      // -----------------------------------------------------
-
-      const history = await getBatchProvenance(
-        provider,
-        normalizedBatchId
-      )
-
-      // -----------------------------------------------------
-      // DATE FORMATTING
-      // -----------------------------------------------------
-
-      const formatDate = (timestamp) => {
-        const value = Number(timestamp)
-
-        if (!value) {
-          return 'Not available'
-        }
-
-        /*
-         * Use UTC components because the Solidity timestamps
-         * were generated from UTC dates.
-         *
-         * This avoids displaying the previous day in U.S.
-         * time zones.
-         */
-        const date = new Date(value * 1000)
-
-        const month = String(
-          date.getUTCMonth() + 1
-        ).padStart(2, '0')
-
-        const day = String(
-          date.getUTCDate()
-        ).padStart(2, '0')
-
-        const year = date.getUTCFullYear()
-
-        return `${month}/${day}/${year}`
-      }
-
-      // -----------------------------------------------------
-      // STORE CURRENT BATCH
+      // DISPLAY CURRENT BATCH IMMEDIATELY
       // -----------------------------------------------------
 
       setBatch({
-        batchId: result.batchId,
-        drugName: result.drugName,
+        batchId:
+          result.batchId,
 
-        manufactureDate: formatDate(
-          result.manufactureDate
-        ),
+        drugName:
+          result.drugName,
 
-        expirationDate: formatDate(
-          result.expirationDate
-        ),
+        manufactureDate:
+          formatDate(
+            result.manufactureDate
+          ),
 
-        manufacturer: result.manufacturer,
+        expirationDate:
+          formatDate(
+            result.expirationDate
+          ),
+
+        manufacturer:
+          result.manufacturer,
 
         currentCustodian:
           result.currentCustodian,
 
-        status: Number(result.status),
+        status:
+          Number(result.status),
 
         certificateHash:
           result.certificateHash,
 
-        verified: result.verified,
+        verified:
+          result.verified,
 
-        flagged: result.flagged,
+        flagged:
+          result.flagged,
 
-        flagReason: result.flagReason,
+        flagReason:
+          result.flagReason,
       })
 
+      /*
+       * Save these so the user can retry only the
+       * historical provenance query if necessary.
+       */
+      setActiveProvider(provider)
+
+      setActiveBatchId(
+        normalizedBatchId
+      )
+
+      /*
+       * Current-state verification is complete.
+       *
+       * The user does not have to wait for historical
+       * event retrieval before seeing the batch.
+       */
+      setLoading(false)
+
       // -----------------------------------------------------
-      // STORE REAL EVENT HISTORY
+      // LOAD HISTORICAL EVENTS SEPARATELY
       // -----------------------------------------------------
 
-      setProvenance(history)
+      loadProvenance(
+        provider,
+        normalizedBatchId
+      )
     } catch (err) {
       console.error(
         'Batch verification error:',
@@ -163,9 +277,9 @@ function BatchVerification() {
       )
 
       setError(
-        'Batch not found or unable to retrieve blockchain data.'
+        'Batch not found or unable to retrieve the current blockchain record.'
       )
-    } finally {
+
       setLoading(false)
     }
   }
@@ -206,7 +320,9 @@ function BatchVerification() {
             type="text"
             value={batchId}
             onChange={(event) =>
-              setBatchId(event.target.value)
+              setBatchId(
+                event.target.value
+              )
             }
             placeholder="Example: MED-AMOY-001"
           />
@@ -216,7 +332,7 @@ function BatchVerification() {
             disabled={loading}
           >
             {loading
-              ? 'Checking Blockchain...'
+              ? 'Checking Batch...'
               : 'Verify Batch'}
           </button>
         </form>
@@ -224,7 +340,7 @@ function BatchVerification() {
       </div>
 
       {/* ===================================================
-          ERROR
+          PRIMARY BATCH ERROR
       ==================================================== */}
 
       {error && (
@@ -262,8 +378,6 @@ function BatchVerification() {
 
             <div className="status-badges">
 
-              {/* Lifecycle Status */}
-
               <span
                 className={`status-badge ${
                   batch.status === 4
@@ -271,11 +385,10 @@ function BatchVerification() {
                     : 'status-normal'
                 }`}
               >
-                {STATUS_LABELS[batch.status] ??
-                  'Unknown'}
+                {STATUS_LABELS[
+                  batch.status
+                ] ?? 'Unknown'}
               </span>
-
-              {/* Verification */}
 
               <span
                 className={`status-badge ${
@@ -288,8 +401,6 @@ function BatchVerification() {
                   ? 'Regulator Verified'
                   : 'Not Verified'}
               </span>
-
-              {/* Flag */}
 
               {batch.flagged && (
                 <span className="status-badge status-flagged">
@@ -372,8 +483,9 @@ function BatchVerification() {
               </span>
 
               <strong>
-                {STATUS_LABELS[batch.status] ??
-                  'Unknown'}
+                {STATUS_LABELS[
+                  batch.status
+                ] ?? 'Unknown'}
               </strong>
             </div>
 
@@ -391,7 +503,7 @@ function BatchVerification() {
           </div>
 
           {/* ===============================================
-              SIMPLE LIFECYCLE VIEW
+              LIFECYCLE SUMMARY
           ================================================ */}
 
           <div className="provenance-preview">
@@ -416,7 +528,8 @@ function BatchVerification() {
                   </strong>
 
                   <p>
-                    Batch registered by manufacturer
+                    Batch registered by
+                    manufacturer
                   </p>
                 </div>
 
@@ -497,8 +610,8 @@ function BatchVerification() {
                   </strong>
 
                   <p>
-                    Final pharmaceutical lifecycle
-                    stage
+                    Final pharmaceutical
+                    lifecycle stage
                   </p>
                 </div>
 
@@ -526,99 +639,153 @@ function BatchVerification() {
                 </h4>
               </div>
 
-              <span className="event-count">
-                {provenance.length}{' '}
+              {!provenanceLoading &&
+                !provenanceError && (
+                  <span className="event-count">
+                    {provenance.length}{' '}
 
-                {provenance.length === 1
-                  ? 'event'
-                  : 'events'}
-              </span>
+                    {provenance.length === 1
+                      ? 'event'
+                      : 'events'}
+                  </span>
+                )}
 
             </div>
 
-            {/* No Events */}
+            {/* =============================================
+                HISTORY LOADING
+            ============================================== */}
 
-            {provenance.length === 0 ? (
+            {provenanceLoading && (
+              <div className="history-status">
 
-              <p className="history-empty">
-                No blockchain events were found
-                for this batch.
-              </p>
+                <p className="history-empty">
+                  Loading blockchain event
+                  history...
+                </p>
 
-            ) : (
-
-              <div className="history-list">
-
-                {provenance.map(
-                  (event, index) => (
-
-                    <div
-                      className="history-event"
-                      key={
-                        `${event.transactionHash}-${event.logIndex}`
-                      }
-                    >
-
-                      {/* Event Number */}
-
-                      <div className="history-marker">
-                        {index + 1}
-                      </div>
-
-                      {/* Event Information */}
-
-                      <div className="history-content">
-
-                        <div className="history-event-header">
-
-                          <strong>
-                            {event.title}
-                          </strong>
-
-                          {event.timestamp && (
-                            <span>
-                              {new Date(
-                                event.timestamp *
-                                  1000
-                              ).toLocaleString()}
-                            </span>
-                          )}
-
-                        </div>
-
-                        <p>
-                          {event.description}
-                        </p>
-
-                        <div className="history-metadata">
-
-                          <span>
-                            Block{' '}
-                            {event.blockNumber}
-                          </span>
-
-                          <a
-                            href={
-                              `https://amoy.polygonscan.com/tx/${event.transactionHash}`
-                            }
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            View Transaction
-                          </a>
-
-                        </div>
-
-                      </div>
-
-                    </div>
-
-                  )
-                )}
+                <span>
+                  Current batch data is already
+                  verified. Historical Amoy events
+                  are loading separately.
+                </span>
 
               </div>
-
             )}
+
+            {/* =============================================
+                HISTORY ERROR
+            ============================================== */}
+
+            {!provenanceLoading &&
+              provenanceError && (
+                <div className="history-status history-error">
+
+                  <p>
+                    {provenanceError}
+                  </p>
+
+                  <button
+                    type="button"
+                    className="secondary-action"
+                    onClick={
+                      handleRetryProvenance
+                    }
+                  >
+                    Retry Event History
+                  </button>
+
+                </div>
+              )}
+
+            {/* =============================================
+                NO EVENTS
+            ============================================== */}
+
+            {!provenanceLoading &&
+              !provenanceError &&
+              provenance.length === 0 && (
+                <p className="history-empty">
+                  No blockchain events were
+                  found for this batch.
+                </p>
+              )}
+
+            {/* =============================================
+                EVENT LIST
+            ============================================== */}
+
+            {!provenanceLoading &&
+              !provenanceError &&
+              provenance.length > 0 && (
+
+                <div className="history-list">
+
+                  {provenance.map(
+                    (event, index) => (
+
+                      <div
+                        className="history-event"
+                        key={
+                          `${event.transactionHash}-${event.logIndex}`
+                        }
+                      >
+
+                        <div className="history-marker">
+                          {index + 1}
+                        </div>
+
+                        <div className="history-content">
+
+                          <div className="history-event-header">
+
+                            <strong>
+                              {event.title}
+                            </strong>
+
+                            {event.timestamp && (
+                              <span>
+                                {new Date(
+                                  event.timestamp *
+                                    1000
+                                ).toLocaleString()}
+                              </span>
+                            )}
+
+                          </div>
+
+                          <p>
+                            {event.description}
+                          </p>
+
+                          <div className="history-metadata">
+
+                            <span>
+                              Block{' '}
+                              {event.blockNumber}
+                            </span>
+
+                            <a
+                              href={
+                                `https://amoy.polygonscan.com/tx/${event.transactionHash}`
+                              }
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              View Transaction
+                            </a>
+
+                          </div>
+
+                        </div>
+
+                      </div>
+
+                    )
+                  )}
+
+                </div>
+              )}
 
           </div>
 

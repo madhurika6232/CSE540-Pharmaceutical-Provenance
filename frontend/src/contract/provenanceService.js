@@ -1,4 +1,4 @@
-import { Contract } from 'ethers'
+import { Interface } from 'ethers'
 
 import {
   CONTRACT_ADDRESS,
@@ -14,22 +14,39 @@ const STATUS_LABELS = {
 }
 
 /*
- * Our PharmaceuticalProvenance contract was deployed
- * to Polygon Amoy at this block.
+ * Known registration blocks for the existing
+ * Polygon Amoy demonstration batches.
  *
- * Starting here prevents us from scanning the entire
- * Amoy blockchain.
+ * These are real blockchain block numbers.
  */
-const CONTRACT_DEPLOYMENT_BLOCK = 52898347
+const KNOWN_BATCH_BLOCKS = {
+  'MED-AMOY-001': 52900784,
+  'MED-AMOY-002': 54429600,
+  'MED-AMOY-003': 54430750,
+}
 
 /*
- * Polygon Amoy RPC limits the maximum block range
- * that can be requested through eth_getLogs.
+ * All of our current demo lifecycles complete within
+ * a small number of blocks.
  *
- * 9000 keeps every request safely below the
- * 10,000-block limit.
+ * 5000 gives plenty of room while avoiding a scan
+ * from contract deployment to the latest Amoy block.
  */
-const BLOCK_CHUNK_SIZE = 9000
+const HISTORY_BLOCK_WINDOW = 5000
+
+const BLOCK_CHUNK_SIZE = 4000
+
+const RPC_DELAY_MS = 100
+
+const MAX_RETRIES = 3
+
+const STORAGE_KEY =
+  'pharmatrace-batch-registration-blocks'
+
+const delay = (milliseconds) =>
+  new Promise((resolve) =>
+    setTimeout(resolve, milliseconds)
+  )
 
 const shortenAddress = (address) => {
   if (!address) {
@@ -39,373 +56,558 @@ const shortenAddress = (address) => {
   return `${address.slice(0, 6)}...${address.slice(-4)}`
 }
 
-/*
- * Query an event type using safe block ranges.
- */
-async function queryEventsInChunks(
-  contract,
-  filter,
+// =========================================================
+// LOCAL REGISTRATION BLOCK INDEX
+// =========================================================
+
+function getStoredBatchBlocks() {
+  try {
+    const stored =
+      localStorage.getItem(
+        STORAGE_KEY
+      )
+
+    if (!stored) {
+      return {}
+    }
+
+    return JSON.parse(stored)
+  } catch {
+    return {}
+  }
+}
+
+export function saveBatchRegistrationBlock(
+  batchId,
+  blockNumber
+) {
+  if (
+    !batchId ||
+    !blockNumber
+  ) {
+    return
+  }
+
+  try {
+    const stored =
+      getStoredBatchBlocks()
+
+    stored[batchId] =
+      Number(blockNumber)
+
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(stored)
+    )
+  } catch (error) {
+    console.warn(
+      'Unable to save batch registration block:',
+      error
+    )
+  }
+}
+
+function getBatchStartBlock(batchId) {
+  /*
+   * First use the permanent known demo index.
+   */
+  if (KNOWN_BATCH_BLOCKS[batchId]) {
+    return KNOWN_BATCH_BLOCKS[
+      batchId
+    ]
+  }
+
+  /*
+   * Then check registrations performed by this
+   * browser in future sessions.
+   */
+  const stored =
+    getStoredBatchBlocks()
+
+  if (stored[batchId]) {
+    return Number(
+      stored[batchId]
+    )
+  }
+
+  return null
+}
+
+// =========================================================
+// RPC HELPERS
+// =========================================================
+
+const isRateLimitError = (error) => {
+  const message = String(
+    error?.message ??
+      error?.error?.message ??
+      ''
+  ).toLowerCase()
+
+  const status =
+    error?.status ??
+    error?.error?.data?.httpStatus
+
+  return (
+    status === 429 ||
+    message.includes('rate limit') ||
+    message.includes('rate limited') ||
+    message.includes('429')
+  )
+}
+
+async function getLogsWithRetry(
+  provider,
   fromBlock,
   toBlock
 ) {
-  const events = []
+  let attempt = 0
+
+  while (
+    attempt < MAX_RETRIES
+  ) {
+    try {
+      return await provider.getLogs({
+        address:
+          CONTRACT_ADDRESS,
+
+        fromBlock,
+        toBlock,
+      })
+    } catch (error) {
+      attempt += 1
+
+      if (
+        !isRateLimitError(
+          error
+        ) ||
+        attempt >=
+          MAX_RETRIES
+      ) {
+        throw error
+      }
+
+      await delay(
+        attempt * 750
+      )
+    }
+  }
+
+  return []
+}
+
+async function getContractLogs(
+  provider,
+  fromBlock,
+  toBlock
+) {
+  const logs = []
 
   for (
-    let startBlock = fromBlock;
+    let startBlock =
+      fromBlock;
     startBlock <= toBlock;
-    startBlock += BLOCK_CHUNK_SIZE
+    startBlock +=
+      BLOCK_CHUNK_SIZE
   ) {
-    const endBlock = Math.min(
-      startBlock + BLOCK_CHUNK_SIZE - 1,
-      toBlock
-    )
+    const endBlock =
+      Math.min(
+        startBlock +
+          BLOCK_CHUNK_SIZE -
+          1,
+        toBlock
+      )
 
-    const chunkEvents =
-      await contract.queryFilter(
-        filter,
+    const chunkLogs =
+      await getLogsWithRetry(
+        provider,
         startBlock,
         endBlock
       )
 
-    events.push(...chunkEvents)
+    logs.push(
+      ...chunkLogs
+    )
+
+    await delay(
+      RPC_DELAY_MS
+    )
   }
 
-  return events
+  return logs
 }
 
-/*
- * Reconstruct the provenance history for a
- * pharmaceutical batch from actual blockchain events.
- */
-export async function getBatchProvenance(
-  provider,
-  batchId
+// =========================================================
+// EVENT DECODING
+// =========================================================
+
+function createHistoryEvent(
+  parsedLog,
+  blockchainLog
 ) {
-  const contract = new Contract(
-    CONTRACT_ADDRESS,
-    CONTRACT_ABI,
-    provider
-  )
+  const {
+    name,
+    args,
+  } = parsedLog
 
-  const latestBlock =
-    await provider.getBlockNumber()
+  const baseEvent = {
+    blockNumber:
+      blockchainLog.blockNumber,
 
-  /*
-   * Retrieve every relevant event emitted by the
-   * PharmaceuticalProvenance contract.
-   *
-   * batchId is not indexed in the Solidity events,
-   * so we retrieve the logs first and then filter
-   * the decoded events by batchId.
-   */
-  const [
-    registrationEvents,
-    custodyEvents,
-    statusEvents,
-    verificationEvents,
-    flagEvents,
-    recallEvents,
-  ] = await Promise.all([
-    queryEventsInChunks(
-      contract,
-      contract.filters.BatchRegistered(),
-      CONTRACT_DEPLOYMENT_BLOCK,
-      latestBlock
-    ),
+    transactionHash:
+      blockchainLog
+        .transactionHash,
 
-    queryEventsInChunks(
-      contract,
-      contract.filters.CustodyTransferred(),
-      CONTRACT_DEPLOYMENT_BLOCK,
-      latestBlock
-    ),
+    logIndex:
+      blockchainLog.index,
+  }
 
-    queryEventsInChunks(
-      contract,
-      contract.filters.BatchStatusUpdated(),
-      CONTRACT_DEPLOYMENT_BLOCK,
-      latestBlock
-    ),
+  // ---------------------------------------------------------
+  // REGISTERED
+  // ---------------------------------------------------------
 
-    queryEventsInChunks(
-      contract,
-      contract.filters.BatchVerified(),
-      CONTRACT_DEPLOYMENT_BLOCK,
-      latestBlock
-    ),
+  if (
+    name ===
+    'BatchRegistered'
+  ) {
+    return {
+      ...baseEvent,
 
-    queryEventsInChunks(
-      contract,
-      contract.filters.BatchFlagged(),
-      CONTRACT_DEPLOYMENT_BLOCK,
-      latestBlock
-    ),
+      batchId:
+        args.batchId,
 
-    queryEventsInChunks(
-      contract,
-      contract.filters.BatchRecalled(),
-      CONTRACT_DEPLOYMENT_BLOCK,
-      latestBlock
-    ),
-  ])
+      type:
+        'registered',
 
-  const events = []
-
-  // =========================================================
-  // BATCH REGISTERED
-  // =========================================================
-
-  registrationEvents.forEach((event) => {
-    if (
-      event.args?.batchId !== batchId
-    ) {
-      return
-    }
-
-    events.push({
-      type: 'registered',
-
-      title: 'Batch Registered',
+      title:
+        'Batch Registered',
 
       description:
         `Manufacturer ${shortenAddress(
-          event.args.manufacturer
+          args.manufacturer
         )} registered the pharmaceutical batch.`,
-
-      blockNumber:
-        event.blockNumber,
-
-      transactionHash:
-        event.transactionHash,
-
-      logIndex:
-        event.index,
-    })
-  })
-
-  // =========================================================
-  // CUSTODY TRANSFER
-  // =========================================================
-
-  custodyEvents.forEach((event) => {
-    if (
-      event.args?.batchId !== batchId
-    ) {
-      return
     }
+  }
 
-    events.push({
-      type: 'custody',
+  // ---------------------------------------------------------
+  // CUSTODY
+  // ---------------------------------------------------------
 
-      title: 'Custody Transferred',
+  if (
+    name ===
+    'CustodyTransferred'
+  ) {
+    return {
+      ...baseEvent,
+
+      batchId:
+        args.batchId,
+
+      type:
+        'custody',
+
+      title:
+        'Custody Transferred',
 
       description:
         `${shortenAddress(
-          event.args.previousCustodian
+          args.previousCustodian
         )} → ${shortenAddress(
-          event.args.newCustodian
+          args.newCustodian
         )}`,
-
-      blockNumber:
-        event.blockNumber,
-
-      transactionHash:
-        event.transactionHash,
-
-      logIndex:
-        event.index,
-    })
-  })
-
-  // =========================================================
-  // STATUS UPDATE
-  // =========================================================
-
-  statusEvents.forEach((event) => {
-    if (
-      event.args?.batchId !== batchId
-    ) {
-      return
     }
+  }
 
+  // ---------------------------------------------------------
+  // STATUS
+  // ---------------------------------------------------------
+
+  if (
+    name ===
+    'BatchStatusUpdated'
+  ) {
     const status =
-      Number(event.args.newStatus)
+      Number(
+        args.newStatus
+      )
 
-    events.push({
-      type: 'status',
+    return {
+      ...baseEvent,
 
-      title: 'Status Updated',
+      batchId:
+        args.batchId,
+
+      type:
+        'status',
+
+      title:
+        'Status Updated',
 
       description:
         `Lifecycle status changed to ${
-          STATUS_LABELS[status] ??
+          STATUS_LABELS[
+            status
+          ] ??
           `Status ${status}`
         }.`,
 
       status,
+    }
+  }
 
-      blockNumber:
-        event.blockNumber,
+  // ---------------------------------------------------------
+  // VERIFIED
+  // ---------------------------------------------------------
 
-      transactionHash:
-        event.transactionHash,
+  if (
+    name ===
+    'BatchVerified'
+  ) {
+    return {
+      ...baseEvent,
 
-      logIndex:
-        event.index,
-    })
-  })
+      batchId:
+        args.batchId,
+
+      type:
+        'verified',
+
+      title:
+        'Regulator Verified',
+
+      description:
+        `Verified by regulator ${shortenAddress(
+          args.regulator
+        )}.`,
+    }
+  }
+
+  // ---------------------------------------------------------
+  // FLAGGED
+  // ---------------------------------------------------------
+
+  if (
+    name ===
+    'BatchFlagged'
+  ) {
+    return {
+      ...baseEvent,
+
+      batchId:
+        args.batchId,
+
+      type:
+        'flagged',
+
+      title:
+        'Batch Flagged',
+
+      description:
+        `${args.reason} — regulator ${shortenAddress(
+          args.regulator
+        )}`,
+    }
+  }
+
+  // ---------------------------------------------------------
+  // RECALLED
+  // ---------------------------------------------------------
+
+  if (
+    name ===
+    'BatchRecalled'
+  ) {
+    return {
+      ...baseEvent,
+
+      batchId:
+        args.batchId,
+
+      type:
+        'recalled',
+
+      title:
+        'Batch Recalled',
+
+      description:
+        `${args.reason} — regulator ${shortenAddress(
+          args.regulator
+        )}`,
+    }
+  }
+
+  return null
+}
+
+// =========================================================
+// PROVENANCE
+// =========================================================
+
+export async function getBatchProvenance(
+  provider,
+  batchId
+) {
+  const normalizedBatchId =
+    batchId.trim()
+
+  const startBlock =
+    getBatchStartBlock(
+      normalizedBatchId
+    )
+
+  /*
+   * We intentionally do NOT perform an enormous
+   * deployment-to-latest scan for an unknown batch.
+   *
+   * Current batch verification still works through
+   * getBatch(). Historical lookup requires an indexed
+   * registration block.
+   */
+  if (!startBlock) {
+    throw new Error(
+      'Registration block is not indexed for this batch.'
+    )
+  }
+
+  const latestBlock =
+    await provider.getBlockNumber()
+
+  const endBlock =
+    Math.min(
+      startBlock +
+        HISTORY_BLOCK_WINDOW,
+      latestBlock
+    )
+
+  const contractInterface =
+    new Interface(
+      CONTRACT_ABI
+    )
+
+  /*
+   * Instead of scanning ~1.5 million blocks,
+   * MED-AMOY-001 now scans only ~5000.
+   *
+   * MED-AMOY-002 and MED-AMOY-003 likewise scan
+   * only their own lifecycle windows.
+   */
+  const logs =
+    await getContractLogs(
+      provider,
+      startBlock,
+      endBlock
+    )
+
+  const events = []
 
   // =========================================================
-  // REGULATOR VERIFICATION
+  // DECODE AND FILTER
   // =========================================================
 
-  verificationEvents.forEach(
-    (event) => {
+  for (const log of logs) {
+    let parsedLog
+
+    try {
+      parsedLog =
+        contractInterface.parseLog({
+          topics:
+            log.topics,
+
+          data:
+            log.data,
+        })
+    } catch {
+      continue
+    }
+
+    if (!parsedLog) {
+      continue
+    }
+
+    const historyEvent =
+      createHistoryEvent(
+        parsedLog,
+        log
+      )
+
+    if (!historyEvent) {
+      continue
+    }
+
+    if (
+      historyEvent.batchId !==
+      normalizedBatchId
+    ) {
+      continue
+    }
+
+    events.push(
+      historyEvent
+    )
+  }
+
+  // =========================================================
+  // ORDER EVENTS
+  // =========================================================
+
+  events.sort(
+    (a, b) => {
       if (
-        event.args?.batchId !== batchId
+        a.blockNumber !==
+        b.blockNumber
       ) {
-        return
+        return (
+          a.blockNumber -
+          b.blockNumber
+        )
       }
 
-      events.push({
-        type: 'verified',
-
-        title: 'Regulator Verified',
-
-        description:
-          `Verified by regulator ${shortenAddress(
-            event.args.regulator
-          )}.`,
-
-        blockNumber:
-          event.blockNumber,
-
-        transactionHash:
-          event.transactionHash,
-
-        logIndex:
-          event.index,
-      })
+      return (
+        a.logIndex -
+        b.logIndex
+      )
     }
   )
 
   // =========================================================
-  // BATCH FLAGGED
+  // TIMESTAMPS
   // =========================================================
 
-  flagEvents.forEach((event) => {
-    if (
-      event.args?.batchId !== batchId
-    ) {
-      return
-    }
+  const blockCache =
+    new Map()
 
-    events.push({
-      type: 'flagged',
-
-      title: 'Batch Flagged',
-
-      description:
-        `${event.args.reason} — regulator ${shortenAddress(
-          event.args.regulator
-        )}`,
-
-      blockNumber:
-        event.blockNumber,
-
-      transactionHash:
-        event.transactionHash,
-
-      logIndex:
-        event.index,
-    })
-  })
-
-  // =========================================================
-  // BATCH RECALLED
-  // =========================================================
-
-  recallEvents.forEach((event) => {
-    if (
-      event.args?.batchId !== batchId
-    ) {
-      return
-    }
-
-    events.push({
-      type: 'recalled',
-
-      title: 'Batch Recalled',
-
-      description:
-        `${event.args.reason} — regulator ${shortenAddress(
-          event.args.regulator
-        )}`,
-
-      blockNumber:
-        event.blockNumber,
-
-      transactionHash:
-        event.transactionHash,
-
-      logIndex:
-        event.index,
-    })
-  })
-
-  // =========================================================
-  // RESTORE ORIGINAL BLOCKCHAIN ORDER
-  // =========================================================
-
-  events.sort((a, b) => {
-    if (
-      a.blockNumber !==
-      b.blockNumber
-    ) {
-      return (
-        a.blockNumber -
-        b.blockNumber
-      )
-    }
-
-    return (
-      a.logIndex -
-      b.logIndex
-    )
-  })
-
-  // =========================================================
-  // GET EVENT TIMESTAMPS
-  // =========================================================
-
-  /*
-   * Multiple events can occur in the same block.
-   *
-   * Cache blocks so we don't repeatedly request
-   * the same block from the Amoy RPC.
-   */
-  const blockCache = new Map()
-
-  for (const event of events) {
+  for (
+    const event of events
+  ) {
     let block =
       blockCache.get(
         event.blockNumber
       )
 
     if (!block) {
-      block =
-        await provider.getBlock(
-          event.blockNumber
+      try {
+        block =
+          await provider.getBlock(
+            event.blockNumber
+          )
+
+        blockCache.set(
+          event.blockNumber,
+          block
+        )
+      } catch (error) {
+        console.warn(
+          `Unable to retrieve block ${event.blockNumber}:`,
+          error
         )
 
-      blockCache.set(
-        event.blockNumber,
-        block
-      )
+        block = null
+      }
     }
 
     event.timestamp =
-      block?.timestamp ?? null
+      block?.timestamp ??
+      null
   }
 
   return events

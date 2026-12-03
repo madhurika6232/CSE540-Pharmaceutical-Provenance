@@ -13,6 +13,10 @@ function App() {
   const [networkName, setNetworkName] = useState('')
   const [error, setError] = useState('')
 
+  // =========================================================
+  // CONNECT METAMASK
+  // =========================================================
+
   const connectWallet = async () => {
     try {
       setError('')
@@ -22,19 +26,31 @@ function App() {
         return
       }
 
-      const provider = new BrowserProvider(window.ethereum)
+      const provider =
+        new BrowserProvider(
+          window.ethereum
+        )
 
-      await provider.send('eth_requestAccounts', [])
+      await provider.send(
+        'eth_requestAccounts',
+        []
+      )
 
-      const signer = await provider.getSigner()
-      const address = await signer.getAddress()
+      const signer =
+        await provider.getSigner()
 
-      const network = await provider.getNetwork()
+      const address =
+        await signer.getAddress()
+
+      const network =
+        await provider.getNetwork()
 
       setWalletAddress(address)
 
       if (network.chainId === 80002n) {
-        setNetworkName('Polygon Amoy Testnet')
+        setNetworkName(
+          'Polygon Amoy Testnet'
+        )
       } else {
         setNetworkName(
           `Wrong Network (${network.chainId.toString()})`
@@ -42,8 +58,37 @@ function App() {
       }
     } catch (err) {
       console.error(err)
-      setError('Unable to connect to MetaMask.')
+
+      setError(
+        'Unable to connect to MetaMask.'
+      )
     }
+  }
+
+  // =========================================================
+  // SMOOTH SECTION NAVIGATION
+  // =========================================================
+
+  const scrollToSection = (
+    sectionId
+  ) => {
+    const section =
+      document.getElementById(
+        sectionId
+      )
+
+    if (!section) {
+      console.warn(
+        `Section "${sectionId}" was not found.`
+      )
+
+      return
+    }
+
+    section.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    })
   }
 
   return (
@@ -56,8 +101,14 @@ function App() {
       <header className="navbar">
 
         <div>
-          <h1>PharmaTrace</h1>
-          <p>Blockchain Pharmaceutical Provenance</p>
+          <h1>
+            PharmaTrace
+          </h1>
+
+          <p>
+            Blockchain Pharmaceutical
+            Provenance
+          </p>
         </div>
 
         <div className="wallet-area">
@@ -67,7 +118,12 @@ function App() {
             onClick={connectWallet}
           >
             {walletAddress
-              ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}`
+              ? `${walletAddress.slice(
+                  0,
+                  6
+                )}...${walletAddress.slice(
+                  -4
+                )}`
               : 'Connect MetaMask'}
           </button>
 
@@ -104,14 +160,16 @@ function App() {
           </span>
 
           <h2>
-            Pharmaceutical Drug Provenance &amp;
-            Anti-Counterfeit System
+            Pharmaceutical Drug Provenance
+            &amp; Anti-Counterfeit System
           </h2>
 
           <p>
-            Track pharmaceutical batches across manufacturers,
-            distributors, pharmacies, and regulators using
-            blockchain technology.
+            Track pharmaceutical batches
+            across manufacturers,
+            distributors, pharmacies, and
+            regulators using blockchain
+            technology.
           </p>
 
         </section>
@@ -128,106 +186,181 @@ function App() {
 
         <section className="role-section">
 
-          <h3>Supply Chain Operations</h3>
+          <h3>
+            Supply Chain Operations
+          </h3>
 
           <div className="role-grid">
 
-            {/* Administrator */}
+            {/* =============================================
+                ADMINISTRATOR
+            ============================================== */}
 
             <div className="role-card">
 
-              <h4>Administrator</h4>
+              <h4>
+                Administrator
+              </h4>
 
               <p>
-                Appoint authorized pharmaceutical regulators.
+                Appoint authorized
+                pharmaceutical regulators.
               </p>
 
-              <button>
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToSection(
+                    'admin-panel'
+                  )
+                }
+              >
                 Manage Regulators
               </button>
 
             </div>
 
-            {/* Regulator */}
+            {/* =============================================
+                REGULATOR
+            ============================================== */}
 
             <div className="role-card">
 
-              <h4>Regulator</h4>
+              <h4>
+                Regulator
+              </h4>
 
               <p>
-                Approve stakeholders, verify batches,
-                flag suspicious products, and issue recalls.
+                Approve stakeholders, verify
+                batches, flag suspicious
+                products, and issue recalls.
               </p>
 
-              <button>
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToSection(
+                    'regulator-panel'
+                  )
+                }
+              >
                 Regulatory Actions
               </button>
 
             </div>
 
-            {/* Manufacturer */}
+            {/* =============================================
+                MANUFACTURER
+            ============================================== */}
 
             <div className="role-card">
 
-              <h4>Manufacturer</h4>
+              <h4>
+                Manufacturer
+              </h4>
 
               <p>
-                Register pharmaceutical batches and transfer
-                them to authorized distributors.
+                Register pharmaceutical
+                batches and transfer them to
+                authorized distributors.
               </p>
 
-              <button>
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToSection(
+                    'manufacturer-panel'
+                  )
+                }
+              >
                 Manufacturer Actions
               </button>
 
             </div>
 
-            {/* Distributor */}
+            {/* =============================================
+                DISTRIBUTOR
+            ============================================== */}
 
             <div className="role-card">
 
-              <h4>Distributor</h4>
+              <h4>
+                Distributor
+              </h4>
 
               <p>
-                Transfer pharmaceutical batches to authorized
+                Transfer pharmaceutical
+                batches to authorized
                 pharmacies.
               </p>
 
-              <button>
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToSection(
+                    'distributor-panel'
+                  )
+                }
+              >
                 Distributor Actions
               </button>
 
             </div>
 
-            {/* Pharmacy */}
+            {/* =============================================
+                PHARMACY
+            ============================================== */}
 
             <div className="role-card">
 
-              <h4>Pharmacy</h4>
+              <h4>
+                Pharmacy
+              </h4>
 
               <p>
-                Record pharmacy receipt and final dispensing
-                of a pharmaceutical batch.
+                Record pharmacy receipt and
+                final dispensing of a
+                pharmaceutical batch.
               </p>
 
-              <button>
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToSection(
+                    'pharmacy-panel'
+                  )
+                }
+              >
                 Pharmacy Actions
               </button>
 
             </div>
 
-            {/* Consumer */}
+            {/* =============================================
+                CONSUMER
+            ============================================== */}
 
             <div className="role-card consumer">
 
-              <h4>Consumer Verification</h4>
+              <h4>
+                Consumer Verification
+              </h4>
 
               <p>
-                Review provenance and regulatory status
-                without requiring a blockchain account.
+                Review provenance and
+                regulatory status without
+                requiring a blockchain
+                account.
               </p>
 
-              <button>
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToSection(
+                    'consumer-panel'
+                  )
+                }
+              >
                 Search Provenance
               </button>
 
@@ -262,8 +395,8 @@ function App() {
       ====================================================== */}
 
       <footer>
-        CSE 540 — Engineering Blockchain Applications |
-        Project Group 1
+        CSE 540 — Engineering Blockchain
+        Applications | Project Group 1
       </footer>
 
     </div>
