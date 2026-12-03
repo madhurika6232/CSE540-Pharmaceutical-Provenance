@@ -543,6 +543,57 @@ Blockchain provenance:
 
 ---
 
+## Automated Smart Contract Testing
+
+The Solidity smart contract is covered by an automated Hardhat test suite located at:
+
+```text
+test/PharmaceuticalProvenance.test.ts
+
+```
+
+The test suite contains **24 automated tests** covering core functionality, role-based access control, lifecycle transitions, events, and representative failure conditions.
+
+Run the test suite using:
+
+```bash
+npx hardhat test
+```
+
+Final test result:
+
+```text
+24 passing
+```
+
+Automated coverage includes:
+
+- Administrator and Regulator authorization
+- Stakeholder role registration
+- Authorized batch registration
+- Unauthorized batch registration rejection
+- Duplicate Batch ID rejection
+- Manufacture/expiration date validation
+- Manufacturer → Distributor custody transfer
+- Manufacturer → Pharmacy direct-transfer rejection
+- Non-custodian transfer rejection
+- Distributor → Pharmacy custody transfer
+- Pharmacy `AtPharmacy` transition
+- Pharmacy `Dispensed` transition
+- Invalid lifecycle-transition rejection
+- Regulatory verification
+- Duplicate-verification rejection
+- Regulatory flagging
+- Verification of flagged batch rejection
+- Regulatory recall
+- Transfer of recalled batch rejection
+- Verification of recalled batch rejection
+- Flagging of recalled batch rejection
+
+Together with Polygon Amoy integration testing, these tests validate both isolated smart-contract behavior and deployed end-to-end workflows.
+
+---
+
 ## Security and Negative Testing
 
 The deployed contract was tested against invalid and unauthorized operations.
